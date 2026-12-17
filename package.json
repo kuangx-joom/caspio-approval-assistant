@@ -1,0 +1,14 @@
+{
+  "name": "caspio-approval-assistant",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Chrome extension: review external vendor links and submit Caspio approval decisions automatically. This file only defines the test commands; the extension itself has no build step and no npm dependencies.",
+  "scripts": {
+    "test": "node --test \"tests/unit/*.test.js\"",
+    "test:e2e": "node --test \"tests/e2e/*.test.js\"",
+    "test:all": "node --test \"tests/unit/*.test.js\" \"tests/e2e/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

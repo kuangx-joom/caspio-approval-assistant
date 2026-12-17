@@ -2,7 +2,7 @@
 
 A Chrome extension that streamlines the Caspio approval workflow. Instead of manually switching between external vendor pages and Caspio to submit each approval, this extension lets you review vendors in a continuous flow — make your decision on the vendor's page, and the extension saves it to Caspio in the background, verifies it, and keeps a downloadable review log.
 
-**Current version: 1.6.0** · A formatted version of this guide is available in [`manual.html`](manual.html).
+**Current version: 2.0.0** · A formatted version of this guide is available in [`manual.html`](manual.html).
 
 ---
 
@@ -22,6 +22,7 @@ A Chrome extension that streamlines the Caspio approval workflow. Instead of man
   - [Making Approval Decisions](#making-approval-decisions)
   - [Duplicate History](#duplicate-history)
   - [Skipping a Vendor](#skipping-a-vendor)
+  - [When a Vendor Page Does Not Load or Is Not the Current One](#when-a-vendor-page-does-not-load-or-is-not-the-current-one)
   - [Stopping a Review Session](#stopping-a-review-session)
   - [Completing All Reviews](#completing-all-reviews)
   - [Checking Results on the Caspio Page](#checking-results-on-the-caspio-page)
@@ -135,16 +136,16 @@ After loading, the extension should appear in your extensions list with the name
 
 > **Tip:** Pin the extension to your Chrome toolbar (puzzle icon → pin next to **Caspio Approval Assistant**). Clicking the pinned icon downloads the review log for the last 14 days — see [Review Log (CSV)](#review-log-csv).
 
-The extension uses these Chrome permissions: `storage` (queue and log), `tabs` / `activeTab` / `scripting` (coordinating the Caspio and vendor tabs), and `downloads` (saving the review log CSV to your Downloads folder).
+The extension uses these Chrome permissions: `storage` / `unlimitedStorage` (queue and review log), `tabs` / `scripting` / `webNavigation` (coordinating the Caspio and vendor tabs, and noticing when a vendor page fails to load), and `downloads` (saving the review log CSV to your Downloads folder).
 
 ### Updating to a New Version
 
-1. Replace the files in the extension folder with the new version.
+1. Replace the **whole extension folder** with the new version. (v2.0.0 adds the `shared/` and `caspio/` folders and removes `caspio-content.js` and `overlay.css`, so copying single files is not enough.)
 2. Go to `chrome://extensions` and click **Reload** (circular arrow) on the **Caspio Approval Assistant** card.
 3. **Refresh the Caspio page** (F5). Pages that were open before the reload keep running the old script until refreshed.
 4. Start a new review session by clicking a vendor link — sessions started before the update do not carry the new data (e.g. duplicate history).
 
-Decisions that were still waiting to be saved are kept across updates and are processed once the Caspio page is refreshed.
+Decisions that were still waiting to be saved are kept across updates and are processed once the Caspio page is refreshed. A review session that is running while the extension is reloaded is ended (its log is still exported); start a new one from the Caspio page.
 
 ---
 
@@ -185,8 +186,10 @@ The key advantage is that **Stage 2 and Stages 3–4 run in parallel** — you k
 - **Speed.** Caspio's server needs about **1.7 s per record** (≈0.4 s to read the row + ≈1.3 s to save it, measured from a HAR capture). Saving up to **3 records in parallel** brings the effective cost to roughly **0.6 s per record**, which keeps pace with quick reviewers.
 - **Non-destructive.** Before saving, the extension reads the row's current values and re-sends every editable field unchanged except the approval field. The set of editable fields is preconfigured per DataPage or auto-discovered from the inline-edit form on first use.
 - **Verified.** Caspio's response contains the row as stored. A decision only counts as **Saved** when the stored approval value matches your choice.
-- **Retried.** If a save fails, the extension switches to one-at-a-time mode and tries again; if that also fails, it falls back to clicking Edit → select → Update on the Caspio page. Only then is the decision marked **Failed**, and you can resubmit it with **Retry failed**.
-- **Resilient.** Each request times out after 30 s so a stuck request cannot block the queue, and the Caspio tab is protected from Chrome's automatic tab discarding while a session is active.
+- **Retried.** If a save fails, the extension switches to one-at-a-time mode and tries again; if Caspio's answer still does not check out, it falls back to clicking Edit → select → Update on the Caspio page. Parallel saving resumes after 5 saves in a row have succeeded.
+- **Paused, not failed.** Problems that are not about one particular record — no connection, a timeout, a server error, an expired login or security check — do **not** mark decisions as Failed. Saving pauses, the decisions stay pending, and the extension retries on its own (after 2 s, 5 s, 15 s, 30 s, then every 60 s, and immediately when the browser reports that the network is back). Saving continues as soon as one attempt succeeds. A decision is only marked **Failed** when the problem is specific to that record (it is not on the Caspio page, or Caspio keeps refusing that one record while others save fine); you can resubmit it with **Retry failed**.
+- **One owner per decision.** Each decision is saved only by the Caspio tab it was started from. Other Caspio tabs — the same DataPage, another DataPage, or any other Caspio page — never submit it.
+- **Resilient.** Each request times out after 30 s so a stuck request cannot block the queue, the Caspio tab is protected from Chrome's automatic tab discarding while a session is active, and after a page reload saving waits until the results table is actually on the page.
 
 ---
 
@@ -215,7 +218,9 @@ Once the approval toolbar appears at the top of the vendor page:
    - **Catman Approval** page: **Approved without KAM** (green) · **Approved with KAM** (blue) · **Declined** (red)
    - **Initial Application Sorting** page: **OK (approved)** (green) · **Declined** (red)
 3. The page automatically navigates to the **next vendor** in the queue.
-4. The toolbar shows your progress (e.g., `Review 43 / 50`) and how many decisions are still being saved to Caspio (`Caspio: 3 pending` or `Caspio: all saved`). If the pending number keeps growing, Caspio is temporarily behind — it catches up on its own; just keep the Caspio tab open.
+4. The toolbar shows your progress (e.g., `Review 43 / 50`) and how many decisions are still being saved to Caspio (`Caspio: 3 pending` or `Caspio: all saved`). If the pending number keeps growing, Caspio is temporarily behind — it catches up on its own; just keep the Caspio tab open. If it turns red (`· paused` or `Caspio tab closed`), saving has stopped for the moment — your decisions are kept; see [Toolbar Reference](#toolbar-reference-vendor-page).
+
+The toolbar is available as soon as the vendor page starts loading — you do not have to wait for the page to finish.
 
 > **What happens in the background:** After each decision, the Caspio tab saves your choice directly to the Caspio server and verifies the stored value — no page reload and no action from you. See [Submission details](#submission-details).
 
@@ -238,6 +243,16 @@ If you want to skip a vendor without making a decision:
 3. Nothing is saved to Caspio for the skipped vendor; it is recorded in the review log with status **Skipped**.
 
 > **Note:** To review skipped vendors later, filter the review log by `Status = Skipped` and process those records on the Caspio page.
+
+### When a Vendor Page Does Not Load or Is Not the Current One
+
+A decision always applies to the vendor named by the toolbar's progress indicator. The extension makes sure the page you are looking at is that vendor's page:
+
+- **You pressed Back (or Forward) to another vendor's page.** The toolbar shows **This page is not the current vendor** and offers only **Go to current vendor** and **Stop** — no approval buttons, so you cannot decide on a vendor you are not looking at. Moving around *inside* one vendor's site, and going back there, is fine: the approval buttons stay.
+- **The vendor page cannot be opened** (address not found, connection refused, certificate error…). Instead of Chrome's error page you get a page from the extension that shows the address and the reason, with the normal toolbar on top — decide, **Skip**, or **Try again**.
+- **The next page does not appear** (the site does not answer, or the link starts a download). After 10 seconds the toolbar offers **Retry** and **Skip** for the vendor that is not loading.
+- **You started a new session while an old review tab was still open.** The toolbar in the old tab changes to **A newer review session has replaced this one** and can only be closed.
+- **A decision could not be recorded** (for example the extension was just reloaded). The toolbar says so and offers **Try again** — it never silently pretends to move on.
 
 ### Stopping a Review Session
 
@@ -372,6 +387,17 @@ The approval toolbar appears at the top of each vendor page during an active rev
 | `Caspio: all saved` (gray) | Every decision so far has been processed |
 | `Caspio: N pending` (amber) | N decisions are still being saved in the background |
 | `· M failed` (red) | M decisions of this session could not be saved — use **Retry failed** on the Caspio page |
+| `Caspio: N pending · paused` (red) | Saving is paused on the Caspio tab (connection problem, Caspio error or security check). Decisions are kept and retried automatically; open the Caspio tab if it does not clear up |
+| `Caspio tab closed · N pending` (red) | The Caspio tab was closed. Open the Caspio page again and the pending decisions are saved automatically |
+
+**Other toolbar states**
+
+| Toolbar shows | Meaning |
+|---|---|
+| **This page is not the current vendor** + **Go to current vendor** | You went back or forward to another vendor's page; approval buttons are hidden |
+| **The next page is taking a long time to load** + **Retry** / **Skip** | The next vendor page has not appeared for 10 seconds |
+| **This decision could not be recorded…** + **Try again** | The extension could not store the decision; nothing was saved |
+| **A newer review session has replaced this one** / **This review session has ended** + **Close** | This toolbar belongs to a session that is over |
 
 ---
 
@@ -380,8 +406,14 @@ The approval toolbar appears at the top of each vendor page during an active rev
 | Element | Meaning |
 |---|---|
 | **⏳ Saving to Caspio: N pending** (amber) | Decisions are being saved; keep the tab open. `· M failed` is appended when some have failed. |
+| **⚠ Saving paused — connection problem · N pending** (red) | Caspio cannot be reached. Decisions are kept; saving is retried automatically and resumes by itself |
+| **⚠ Saving paused — Caspio is not accepting updates · N pending** (red) | Caspio answers, but not with a valid save (for example the login expired). Decisions are kept and retried automatically; reload the page if it does not clear up |
+| **⚠ Caspio security check required · N pending** (red) | Caspio's firewall wants the browser to verify itself again; click **Reload page** |
+| **⏳ N pending — waiting for the results list on this page** (amber) | The records are not listed on the page yet (still loading, or the search form is shown). Saving continues automatically once the table appears |
 | **⚠ M of N decisions could not be saved to Caspio** (red) | Saving finished with failures |
 | **✓ All N decisions saved to Caspio** (green) | Saving finished, everything verified (shown for 30 minutes after the session ends) |
+| **Reload page** | Reload the Caspio page; pending decisions are kept and saved after the reload |
+| **Try again** | Retry saving now instead of waiting for the next automatic attempt |
 | **Retry failed** | Resubmit the failed decisions of the latest session |
 | **Download log** | Download the review log CSV of the latest session |
 | **×** | Hide the bar for this session |
@@ -400,13 +432,13 @@ The approval toolbar appears at the top of each vendor page during an active rev
 
 ### The toolbar appears but nothing happens when I click a button
 
-- **Cause:** The Caspio tab may have been closed.
-- **Fix:** Make sure the Caspio data page is still open in another tab. The extension needs it to save approvals.
+- **Cause:** The extension was reloaded or updated while the vendor page was open, so the toolbar on that page lost its connection.
+- **Fix:** Go back to the Caspio page, refresh it (F5) and click a vendor link to start a new session. From v2.0.0 the toolbar reports a decision it could not record (**This decision could not be recorded…**) instead of showing “Loading next page...” forever.
 
 ### The pending count does not go down
 
-- **Cause:** The Caspio tab was closed, reloaded with a different filter, or is still running an old version of the script.
-- **Fix:** Switch to the Caspio tab and refresh it (F5) on the same DataPage. Pending decisions resume automatically. Records that are no longer shown on the page cannot be saved and will be marked **Failed** — see below.
+- **Cause:** Saving is paused or the Caspio tab is gone. The toolbar chip tells you which: `· paused` (connection problem, Caspio error or security check) or `Caspio tab closed`.
+- **Fix:** Switch to the Caspio tab and read the status bar at the top — it names the reason and offers **Try again** / **Reload page**. If the tab was closed, open the same DataPage again. Pending decisions resume automatically; nothing is lost. Records that are no longer shown on the page cannot be saved and will be marked **Failed** — see below.
 
 ### Some decisions are marked Failed / Not saved
 
@@ -415,16 +447,17 @@ Open the review log and check the **Error** column. It lists every attempt in or
 | Error | Cause | Fix |
 |---|---|---|
 | `blocked by Caspio security check (AWS WAF: …)` | Caspio's firewall token expired (logs from v1.5.1 and earlier show this as `unexpected response from Caspio (not JSON)` followed by `UI: Caspio inline edit form did not open`). | Reload the Caspio page (F5), then click **Retry failed**. From v1.6.0 this is handled automatically. |
+| `"…" is not an approval option of this Caspio page` | The decision was made for a different DataPage than the one trying to save it (only possible with decisions left over from v1.x). | Open the DataPage the decision belongs to; it is picked up and saved there. |
 | `Record not found on the current Caspio page …` | The record is no longer in the Caspio table (page reloaded with a different filter, other page of results, or already processed by someone else). | Show the record on the Caspio page again and click **Retry failed**, or update it manually. |
 | `Value was not saved: Caspio shows "…" instead of "…"` | Caspio accepted the request but stored a different value. | Click **Retry failed**. If it repeats, the dropdown options may have changed — see below. |
-| `no response from Caspio within 30 s` / `HTTP …` | Network problem or Caspio server issue. | Check your connection / Caspio login, then click **Retry failed**. |
+| `no response from Caspio within 30 s` / `HTTP …` / `Failed to fetch` | Network problem or Caspio server issue. | From v2.0.0 these do not mark a decision Failed by themselves: saving pauses and retries automatically. If a decision did end up Failed, check your connection / Caspio login, then click **Retry failed**. |
 | `Caspio did not return this record … (row position N; Caspio returned record(s) X)` | Caspio located a different row than expected — the table changed on the server since the page was loaded. | Refresh the Caspio page and click **Retry failed**. |
 | `Caspio inline edit form did not open` / `Option "…" could not be selected …` | The UI fallback could not operate the Caspio form (usually after the fast path already failed — check the earlier entries). | Refresh the Caspio page and click **Retry failed**; otherwise update the record manually. |
 
 ### The review log was not downloaded
 
 - **Cause:** The Caspio tab was closed before all decisions were processed, or Chrome blocked the download.
-- **Fix:** Click the extension icon in the Chrome toolbar to download all logs from the last 14 days. Check `chrome://downloads` if nothing appears.
+- **Fix:** Click the extension icon in the Chrome toolbar to download all logs from the last 14 days. Check `chrome://downloads` if nothing appears. The icon shows a small **0** if there is nothing to export and a **!** if the export failed (hover over it for the reason). A very large log is saved as several files (`…_part1of3_…csv`).
 
 ### Chrome shows "Leave site?" when I close or reload the Caspio tab
 
@@ -439,7 +472,7 @@ Open the review log and check the **Error** column. It lists every attempt in or
 ### An approval was saved, but another column looks blank or changed
 
 - **Cause:** The fast path re-submits every editable field. If a DataPage's editable columns changed in Caspio and the extension's field list is out of date, a newly added column may be submitted blank.
-- **Fix:** Update `ajax.editableFields` for that DataPage in `caspio-content.js`, or clear the extension's cached field list (remove the extension's storage / reload it) so it re-discovers the current fields. After a Caspio schema change, verify one record's other columns are preserved before running a large batch.
+- **Fix:** Update `ajax.editableFields` for that DataPage in `caspio/config.js`, or clear the extension's cached field list (remove the extension's storage / reload it) so it re-discovers the current fields. After a Caspio schema change, verify one record's other columns are preserved before running a large batch.
 
 ### The extension does not pick up all rows
 
@@ -458,16 +491,22 @@ Open the review log and check the **Error** column. It lists every attempt in or
 A: No. The extension only adds a visual toolbar overlay to the top of the page. It does not interact with or modify the vendor page content in any way.
 
 **Q: Can I use other tabs while a review session is running?**
-A: Yes. The review session only uses two tabs — the Caspio tab (background) and the vendor review tab. You can freely use other tabs.
+A: Yes. The review session only uses two tabs — the Caspio tab (background) and the vendor review tab. You can freely use other tabs; the extension does nothing on pages that are not the review tab.
+
+**Q: Can I have Caspio open in more than one tab?**
+A: Yes. Each decision is saved only by the Caspio tab you started the session from. A second tab with the same DataPage, another DataPage or any other Caspio page leaves the queue alone.
+
+**Q: Could a vendor's website press the approval buttons by itself?**
+A: No. The toolbar lives in an isolated part of the page that the website's own scripts cannot reach, and it only reacts to real clicks from your mouse.
 
 **Q: What happens if I close the Caspio tab during a review session?**
-A: Decisions you make are kept, but they cannot be saved while the Caspio tab is closed. They are saved automatically the next time you open the same Caspio DataPage (as long as the records are shown on it). Keep the Caspio tab open during the session for the best result.
+A: Decisions you make are kept, but they cannot be saved while the Caspio tab is closed; the toolbar shows **Caspio tab closed · N pending** in red. They are saved automatically the next time you open the same Caspio DataPage (as long as the records are shown on it). Keep the Caspio tab open during the session for the best result.
 
 **Q: What happens if I close the vendor tab during a review session?**
-A: The review flow ends. Decisions already made continue to be saved on the Caspio tab. To continue, go back to the Caspio page and click another vendor link. The log of the interrupted session is downloaded when you start the next session, or via the extension icon.
+A: The review session ends. Decisions already made continue to be saved on the Caspio tab, and the session's log is downloaded as soon as they are all processed. To continue, go back to the Caspio page and click another vendor link.
 
 **Q: Can I run multiple review sessions at the same time?**
-A: No. Only one review session can be active at a time. Starting a new session (by clicking a vendor link on Caspio) replaces the current queue — but decisions from the previous session that were not saved yet are still saved.
+A: No. Only one review session can be active at a time. Starting a new session (by clicking a vendor link on Caspio) replaces the current queue — but decisions from the previous session that were not saved yet are still saved. If the previous session's review tab is still open, its toolbar is switched off so it cannot record a decision against the new session.
 
 **Q: How do I know every decision was really saved?**
 A: Each save is verified against the value Caspio stored. Check the status bar on the Caspio page (green = all saved), the ✓ / ✗ marks on the rows, or the **Status** column of the review log.
@@ -493,41 +532,81 @@ A: It is configured for two DataPages — **Catman Approval** and **Initial Appl
 | File | Runs in | Purpose |
 |---|---|---|
 | `manifest.json` | — | Extension manifest (MV3), permissions, version |
-| `background.js` | Service worker | Session and queue management, tab navigation, review log creation, CSV export |
-| `caspio-content.js` | Caspio pages | Queue building, background saving (AJAX + UI fallback), verification, row marks, status bar |
-| `target-content.js` | Vendor pages | Approval toolbar, duplicate banner, pending / failed indicator |
-| `overlay.css` | Vendor pages | Toolbar and banner styles |
+| `background.js` | Service worker | Sessions, checking that each decision belongs to the current item, tab navigation, ownership of pending decisions, review log creation, CSV export |
+| `shared/common.js` | Everywhere | Storage key names, pure helpers (sequence numbers, URL checks, CSV), safe wrappers for messaging and storage |
+| `caspio/config.js` | Caspio pages | `DATAPAGE_CONFIGS` and the shared namespace |
+| `caspio/queue-policy.js` | Caspio pages | Pure scheduling rules: which decision to submit next, when to pause, when a failure is final |
+| `caspio/store.js` | Caspio pages | In-memory mirror of storage (kept current from change events), log updates |
+| `caspio/dom.js` | Caspio pages | Reading the results table, locating rows, row marks, DOM wait helpers |
+| `caspio/ajax-engine.js` | Caspio pages | Fast path: `GetRowData` + `UpdateRow` with verification |
+| `caspio/ui-engine.js` | Caspio pages | Fallback: Edit → select → Update on the page |
+| `caspio/waf.js` | Caspio pages | Passing Caspio's security check silently |
+| `caspio/status-bar.js` | Caspio pages | Status bar, **Retry failed**, automatic log export |
+| `caspio/scheduler.js` | Caspio pages | Runs the queue using the engines and the policy |
+| `caspio/main.js` | Caspio pages | Start-up: queue building on link click, registration, event wiring |
+| `target-content.js` | Vendor pages, `fallback.html` | Approval toolbar (in a closed Shadow DOM), duplicate banner, Caspio status chip |
+| `fallback.html` / `.css` / `.js` | Extension page | Shown instead of Chrome's error page when a vendor page cannot be loaded |
+| `tests/unit/` | Node | Unit tests for `shared/common.js` and `caspio/queue-policy.js` |
+| `tests/e2e/` | Node + Chromium | End-to-end tests against a mock Caspio server and mock vendor sites |
 | `manual.html` | — | User manual (same content as this README, formatted) |
 
 ### Storage keys (`chrome.storage.local`)
 
 | Key | Content |
 |---|---|
-| `taskQueue` | Active session: queue items (`targetUrl`, `recordId`, `duplicates`, `company`), position, tab IDs, DataPage config, `sessionId` |
-| `caspioOp:<seq>` | One pending decision `{recordId, choice, sessionId, logKey}`; removed when processed. One key per decision so concurrent writers never overwrite each other. |
+| `caspioSession` | Active session cursor (small, rewritten on every decision): `sessionId`, position, tab IDs, DataPage ID and config, and which item the review tab's current page belongs to |
+| `caspioSessionItems` | The session's queue items (`targetUrl`, `recordId`, `duplicates`, `company`); written once per session |
+| `caspioOp:<seq>` | One pending decision `{recordId, choice, sessionId, logKey, dataPageId, caspioTabId}`; removed when processed. One key per decision so concurrent writers never overwrite each other; `dataPageId` / `caspioTabId` name the Caspio tab that saves it. |
+| `caspioQueueState:<dataPageId>` | Summary written by the Caspio tab (running / paused and why, saved and failed counts) for the vendor toolbar |
 | `caspioLog:<seq>` | One review-log entry per decision or skip (kept 14 days) |
 | `caspioSessionEnd:<sessionId>` | `{endedAt, exported}` — used to trigger the automatic CSV export once |
 | `caspioLastSessionId` | Latest session, used by the status bar |
 | `discoveredFieldsMap` | Editable fields auto-discovered per DataPage |
 
+`chrome.storage.session` (memory only) holds `nav:<history entry key>` → item index, used to tell which vendor a page reached with Back / Forward belongs to. The v1.x key `taskQueue` is removed on update.
+
 ### Adding a DataPage
 
-Add an entry to `DATAPAGE_CONFIGS` in `caspio-content.js`, keyed by the DataPage ID from the URL (`/dp/<id>`):
+Add an entry to `DATAPAGE_CONFIGS` in `caspio/config.js`, keyed by the DataPage ID from the URL (`/dp/<id>`):
 
 | Field | Meaning |
 |---|---|
 | `inlineEditField` | `name` of the approval `<select>` in Caspio's inline edit form (UI fallback) |
 | `approvalLabel` | Text contained in the approval column's header (used to show the saved value in the row) |
-| `options` | Buttons shown on the vendor toolbar (`text`, `value`, `className`) |
+| `options` | Buttons shown on the vendor toolbar (`text`, `value`, `className`). Also the list of values the page is allowed to save. |
 | `ajax.approvalField` | Approval field name in Caspio row data (without the `InlineEdit` prefix) |
 | `ajax.editableFields` | **All** editable fields of the inline edit form — fields not sent are cleared by Caspio |
 | `ajax.pageId` | DataPage `PageID` (usually `"2"`) |
 
 Bump `version` in `manifest.json` (and the version shown in `manual.html` / this README) for every change.
 
+### Tests
+
+```
+npm test            # unit tests (Node only)
+npm run test:e2e    # end-to-end tests
+```
+
+The end-to-end tests load this folder as an unpacked extension into a real Chromium and run complete review sessions against `tests/e2e/mock-server.js`, which plays both Caspio (results table, `GetRowData` / `UpdateRow`, firewall challenge, inline edit form) and the vendor sites. They need `playwright-core` and a Chromium build (see the notes at the top of `tests/e2e/harness.js`) and are skipped when those are missing. The mock follows the conventions the extension relies on; it is not Caspio itself, so changes to the Caspio-facing code should still be checked once on a real DataPage.
+
 ---
 
 ## Changelog
+
+### v2.0.0
+Reliability and speed overhaul. Nothing changes in how you start or run a review.
+
+- **A decision can no longer land on the wrong record.** Every decision now carries the session, position and record it was made for, and is refused unless the review tab is showing that vendor's page. Previously a toolbar left open from an earlier session, or pressing **Back** to the previous vendor, could record the decision against a different record.
+- **Other Caspio tabs no longer disturb the queue.** A decision is saved only by the Caspio tab it was started from. Before, any other Caspio tab picked up pending decisions, could not find the rows and marked them Failed.
+- **Pause instead of a wave of failures.** Connection problems, timeouts, server errors and an expired login pause saving and keep the decisions pending; saving resumes automatically. Previously each decision was tried three times and marked Failed, one after another, for as long as the problem lasted. The vendor toolbar now shows when saving is paused or the Caspio tab was closed.
+- **Parallel saving comes back.** One failed request used to switch to one-at-a-time saving until the page was reloaded; it now returns to 3 in parallel after 5 successful saves.
+- **Reload-safe.** After the Caspio page is reloaded, saving waits for the results table instead of failing pending decisions because the rows were not on the page yet.
+- **Vendor pages that do not load.** A dead link shows an extension page with the toolbar instead of Chrome's error page; a page that never appears offers **Retry** / **Skip** after 10 seconds.
+- **Faster, sturdier toolbar.** It appears as soon as the vendor page starts loading, is isolated from the site's styles and scripts (a site cannot hide it, restyle it or click it), and survives sites that rebuild the page.
+- **Next page opens without waiting for the Caspio tab**, and the extension no longer does any work on pages outside a review session.
+- **Session housekeeping.** Closing the review tab ends the session and exports its log; leftovers are cleaned up after a browser restart or extension update.
+- **Review log.** Very large exports are split into several files instead of failing; the extension icon shows when there is nothing to export or the export failed. Mail and phone links in a row are no longer mistaken for the vendor link.
+- Internals: `caspio-content.js` split into `caspio/*.js`, shared code in `shared/common.js`, storage reads reduced from 6–9 full reads per decision to none, unit and end-to-end tests added. New permissions: `webNavigation`, `unlimitedStorage`; `activeTab` is no longer requested.
 
 ### v1.6.0
 - **Caspio security check handled.** Caspio sits behind an AWS WAF firewall. When its browser token expires, every save request is answered with an empty `HTTP 202` (`x-amzn-waf-action: challenge`). Earlier versions treated this as a normal error, so every decision after that point failed — including **Retry failed**, because the page was never reloaded. The extension now recognizes the firewall response, passes the check silently in a hidden frame and continues saving.

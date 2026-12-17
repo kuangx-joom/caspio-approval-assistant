@@ -1,0 +1,81 @@
+/**
+ * 兜底页样式（fallback.html）
+ *
+ * 审批工具栏自身的样式在 target-content.js 里（Shadow DOM 内），这里只有页面正文的样式，
+ * 以及“给工具栏留出顶部空间”的规则——普通网页上这条规则由 background.js 通过
+ * chrome.scripting.insertCSS 注入，但扩展自己的页面不能被注入，所以在这里直接写一份。
+ */
+
+html.caspio-approval-active body {
+  padding-top: var(--cao-overlay-height, 56px);
+}
+
+body {
+  margin: 0;
+  background: #f4f5f7;
+  color: #1a1a2e;
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+main {
+  max-width: 720px;
+  margin: 64px auto;
+  padding: 32px 36px;
+  background: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+}
+
+h1 {
+  margin: 0 0 16px;
+  font-size: 24px;
+}
+
+/* 打不开的地址：等宽、可换行，长地址不撑破版面 */
+.url {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  background: #f0f1f4;
+  border-radius: 6px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 14px;
+  word-break: break-all;
+}
+
+.reason {
+  margin: 0 0 20px;
+  color: #b02a37;
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.actions button {
+  padding: 9px 20px;
+  border: none;
+  border-radius: 6px;
+  background: #007bff;
+  color: #ffffff;
+  font: 600 14px/1.2 inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.actions button:hover {
+  background: #0069d9;
+}
+
+.actions a {
+  color: #0056b3;
+}
+
+.hint {
+  margin: 0;
+  color: #555b6e;
+  font-size: 14px;
+}

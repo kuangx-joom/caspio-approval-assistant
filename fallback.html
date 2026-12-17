@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<!--
+  兜底页
+
+  审阅标签页的目标地址打不开时（域名无法解析、连接被拒绝、证书错误等），Chrome 显示的是它自己的错误页，
+  扩展的内容脚本不会注入，审批工具栏也就不会出现，用户既不能审批也不能跳过。
+  background.js 监听到这类导航失败后，会把标签页转到本页面：这里照常加载工具栏脚本
+  （target-content.js 在扩展页面里同样可以运行），用户可以直接对这家做出决定或跳过。
+
+  扩展页面的内容安全策略不允许内联脚本，所以脚本都放在外部文件里。
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page could not be loaded — Caspio Approval Assistant</title>
+  <link rel="stylesheet" href="fallback.css">
+</head>
+<body>
+  <main>
+    <h1>This vendor page could not be loaded</h1>
+    <p class="url" id="failed-url"></p>
+    <p class="reason" id="failed-reason"></p>
+    <div class="actions">
+      <button type="button" id="retry">Try again</button>
+      <a id="open-new" target="_blank" rel="noopener noreferrer">Open in a new tab</a>
+    </div>
+    <p class="hint">
+      You can still record a decision for this vendor with the toolbar at the top of this page,
+      or press <strong>Skip</strong> to move on to the next vendor.
+    </p>
+  </main>
+  <script src="shared/common.js"></script>
+  <script src="target-content.js"></script>
+  <script src="fallback.js"></script>
+</body>
+</html>

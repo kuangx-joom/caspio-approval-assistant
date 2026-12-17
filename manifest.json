@@ -1,17 +1,17 @@
 {
   "manifest_version": 3,
   "name": "Caspio Approval Assistant",
-  "version": "1.6.0",
+  "version": "2.0.0",
   "description": "Streamline Caspio approval workflow: review external links and submit approval decisions automatically.",
   "permissions": [
     "storage",
-    "activeTab",
+    "unlimitedStorage",
     "tabs",
     "scripting",
-    "downloads"
+    "downloads",
+    "webNavigation"
   ],
   "host_permissions": [
-    "*://*.caspio.com/*",
     "<all_urls>"
   ],
   "action": {
@@ -28,15 +28,26 @@
   "content_scripts": [
     {
       "matches": ["*://*.caspio.com/*"],
-      "js": ["caspio-content.js"],
+      "js": [
+        "shared/common.js",
+        "caspio/config.js",
+        "caspio/queue-policy.js",
+        "caspio/store.js",
+        "caspio/dom.js",
+        "caspio/ajax-engine.js",
+        "caspio/ui-engine.js",
+        "caspio/waf.js",
+        "caspio/status-bar.js",
+        "caspio/scheduler.js",
+        "caspio/main.js"
+      ],
       "run_at": "document_idle"
     },
     {
       "matches": ["<all_urls>"],
       "exclude_matches": ["*://*.caspio.com/*"],
-      "js": ["target-content.js"],
-      "css": ["overlay.css"],
-      "run_at": "document_idle"
+      "js": ["shared/common.js", "target-content.js"],
+      "run_at": "document_start"
     }
   ],
   "icons": {
